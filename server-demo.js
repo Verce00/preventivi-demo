@@ -12,7 +12,9 @@ function pvCalcola(p){
   const manuale=num(p.totaleManuale)>0, totale=manuale?r2(num(p.totaleManuale)):budget;
   const parametro=num(p.parametro)||165;
   const soglia=num(ask.soglia||"4230"), askPerc=totale>=soglia;
-  const askPrep=askPerc?Math.ceil(r2(totale*num(ask.perc)/100)/10)*10:totale>3000?675:totale>=2000?500:0; // sotto la soglia: 1.350 € oltre 3.000, 1.000 € da 2.000 a 3.000, 0 sotto 2.000 (metà preparatorie, metà gestione)
+  const askAuto=askPerc?Math.ceil(r2(totale*num(ask.perc)/100)/10)*10:totale>3000?675:totale>=2000?500:0;
+  const askMan=String(ask.manuale==null?"":ask.manuale).trim()!==""; // quota Ask scritta a mano (per ciascuna voce)
+  const askPrep=askMan?r2(num(ask.manuale)):askAuto; // sotto la soglia: 1.350 € oltre 3.000, 1.000 € da 2.000 a 3.000, 0 sotto 2.000 (metà preparatorie, metà gestione)
   const askGest=askPrep, revisore=r2(num(p.revisore)), recupero=r2(num(p.recupero));
   const fissi=r2(corsi.reduce((s,c)=>s+(c.residuo?0:num(c.importo)),0));
   const residuo=r2(totale-askPrep-askGest-revisore-recupero-fissi);
@@ -46,7 +48,7 @@ function pvCalcola(p){
   if(totale&&ore<oreMin-1e-9)
     avvisi.push({liv:"err",testo:"Servono almeno "+oreMin+" ore di formazione (parametro "+parametro+" €/ora): ora sono "+String(ore).replace(".",",")+"."});
   else if(totale&&ore)avvisi.push({liv:"ok",testo:"Parametro rispettato: "+e(euroOraPiano)+" all'ora sul piano (massimo "+parametro+")."});
-  return {disponibile,maturando,budget,manuale,totale,parametro,soglia,askPerc,askPrep,askGest,revisore,recupero,fissi,residuo,oreRes,importi,
+  return {disponibile,maturando,budget,manuale,totale,parametro,soglia,askPerc,askAuto,askMan,askPrep,askGest,revisore,recupero,fissi,residuo,oreRes,importi,
     euroOraCorsi,docenzaCorsi,docenza,ore,totalePiano,oreMin,euroOraPiano,euroOraDocenza,avvisi};
 }
 module.exports={pvNum,pvCalcola};
@@ -254,7 +256,7 @@ function pvPulisci_(p) {
     aziende: (p.aziende || []).slice(0, 20).map(a => ({ nome: s(a.nome, 200).trim(), cf: cfNorm(s(a.cf, 20)), disponibile: s(a.disponibile, 30), maturando: s(a.maturando, 30) })),
     corsi: (p.corsi || []).slice(0, 80).map(c => ({ docente: s(c.docente, 200), titolo: s(c.titolo, 300), codice: s(c.codice, 20),
       periodo: s(c.periodo, 100), partecipanti: s(c.partecipanti, 10), ore: s(c.ore, 10), residuo: !!c.residuo, importo: s(c.importo, 30), note: s(c.note, 2000) })),
-    ask: { valore: s(ask.valore, 30), perc: s(ask.perc, 10), soglia: s(ask.soglia || '4230', 30) },
+    ask: { valore: s(ask.valore, 30), perc: s(ask.perc, 10), soglia: s(ask.soglia || '4230', 30), manuale: s(ask.manuale, 30) },
     totaleManuale: s(p.totaleManuale, 30), revisore: s(p.revisore, 30), recupero: s(p.recupero, 30), parametro: s(p.parametro, 10),
     scadenza: s(p.scadenza, 30),
     date: { presentazione: d(dt.presentazione), avvio: d(dt.avvio), fine: d(dt.fine), rendicontazione: d(dt.rendicontazione), prossimo: d(dt.prossimo) },
@@ -586,7 +588,8 @@ async function scriviExcel(p, c) {
   riga(R.askG, 1, ['Ask Consulting S.r.l.', 'Attività di gestione e rendicontazione']);
   riga(R.rev, 1, ['Revisore dei Conti', 'Attività di certificazione delle spese sostenute']);
   // quota Ask: in percentuale (arrotondata ai 10 € superiori) dalla soglia in su; sotto: 675 € oltre 3.000, 500 € da 2.000 a 3.000, 0 sotto 2.000 (per voce)
-  f(R.askP, 4, '=IF($D$2>=' + c.soglia + ',CEILING($D$2*' + num(p.ask.perc) + '/100,10),IF($D$2>3000,675,IF($D$2>=2000,500,0)))');
+  if (c.askMan) v(R.askP, 4, c.askPrep); // quota Ask scritta a mano nel preventivo
+  else f(R.askP, 4, '=IF($D$2>=' + c.soglia + ',CEILING($D$2*' + num(p.ask.perc) + '/100,10),IF($D$2>3000,675,IF($D$2>=2000,500,0)))');
   f(R.askG, 4, '=D' + R.askP); v(R.rev, 4, num(p.revisore)); eur.push('D' + R.askP, 'D' + R.askG, 'D' + R.rev);
 
   v(R.tot, 2, 'TOTALE PIANO FINANZIATO - RIMBORSO SPESE SOSTENUTE');

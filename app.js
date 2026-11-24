@@ -124,7 +124,9 @@ function pvCalcola(p){
   const manuale=num(p.totaleManuale)>0, totale=manuale?r2(num(p.totaleManuale)):budget;
   const parametro=num(p.parametro)||165;
   const soglia=num(ask.soglia||"4230"), askPerc=totale>=soglia;
-  const askPrep=askPerc?Math.ceil(r2(totale*num(ask.perc)/100)/10)*10:totale>3000?675:totale>=2000?500:0; // sotto la soglia: 1.350 € oltre 3.000, 1.000 € da 2.000 a 3.000, 0 sotto 2.000 (metà preparatorie, metà gestione)
+  const askAuto=askPerc?Math.ceil(r2(totale*num(ask.perc)/100)/10)*10:totale>3000?675:totale>=2000?500:0;
+  const askMan=String(ask.manuale==null?"":ask.manuale).trim()!==""; // quota Ask scritta a mano (per ciascuna voce)
+  const askPrep=askMan?r2(num(ask.manuale)):askAuto; // sotto la soglia: 1.350 € oltre 3.000, 1.000 € da 2.000 a 3.000, 0 sotto 2.000 (metà preparatorie, metà gestione)
   const askGest=askPrep, revisore=r2(num(p.revisore)), recupero=r2(num(p.recupero));
   const fissi=r2(corsi.reduce((s,c)=>s+(c.residuo?0:num(c.importo)),0));
   const residuo=r2(totale-askPrep-askGest-revisore-recupero-fissi);
@@ -158,7 +160,7 @@ function pvCalcola(p){
   if(totale&&ore<oreMin-1e-9)
     avvisi.push({liv:"err",testo:"Servono almeno "+oreMin+" ore di formazione (parametro "+parametro+" €/ora): ora sono "+String(ore).replace(".",",")+"."});
   else if(totale&&ore)avvisi.push({liv:"ok",testo:"Parametro rispettato: "+e(euroOraPiano)+" all'ora sul piano (massimo "+parametro+")."});
-  return {disponibile,maturando,budget,manuale,totale,parametro,soglia,askPerc,askPrep,askGest,revisore,recupero,fissi,residuo,oreRes,importi,
+  return {disponibile,maturando,budget,manuale,totale,parametro,soglia,askPerc,askAuto,askMan,askPrep,askGest,revisore,recupero,fissi,residuo,oreRes,importi,
     euroOraCorsi,docenzaCorsi,docenza,ore,totalePiano,oreMin,euroOraPiano,euroOraDocenza,avvisi};
 }
 
@@ -174,7 +176,7 @@ const msg=e=>String(e&&e.message||e).replace(/^(Error|Exception|ScriptError):\s*
 const corsoVuoto=()=>({docente:"",titolo:"",codice:"",periodo:"",partecipanti:"",ore:"",residuo:true,importo:"",note:""});
 function nuovo(){const D=P.D||{ask:{}};return {id:"",dataPreventivo:oggi(),dataSaldi:oggi(),periodo:"",
   aziende:[{nome:"",cf:"",disponibile:"",maturando:""}],corsi:[corsoVuoto()],
-  ask:{valore:D.ask.valore||"675",perc:D.ask.perc||"16",soglia:D.ask.soglia||"4230"},totaleManuale:"",revisore:D.revisore||"150",recupero:D.recupero||"0",parametro:D.parametro||"165",
+  ask:{valore:D.ask.valore||"675",perc:D.ask.perc||"16",soglia:D.ask.soglia||"4230",manuale:""},totaleManuale:"",revisore:D.revisore||"150",recupero:D.recupero||"0",parametro:D.parametro||"165",
   scadenza:"",date:{presentazione:"",avvio:"",fine:"",rendicontazione:"",prossimo:""},note:"",fileUrl:""}}
 const getP=(o,k)=>k.split(".").reduce((x,s)=>x==null?x:x[s],o);
 function setP(o,k,v){const a=k.split(".");let x=o;for(let i=0;i<a.length-1;i++)x=x[a[i]];x[a[a.length-1]]=v}
@@ -342,6 +344,7 @@ function renderForm(){
      <div class="pv-grid">
        ${fld("Quota Ask in % del budget",inp("ask.perc",{num:1}))}
        ${fld("La % vale da (budget €)",inp("ask.soglia",{num:1}))}
+       ${fld("Quota Ask a mano € (vuoto = automatica)",inp("ask.manuale",{num:1}))}
        ${fld("Revisore dei conti €",inp("revisore",{num:1}))}
        ${fld("Parametro orario €/ora",inp("parametro",{num:1}))}
      </div>
@@ -354,15 +357,16 @@ function renderForm(){
 /* ---------- chiamate, come nella scheda azienda del CRM ma separate dal CRM ---------- */
 const FASI=[["Da contattare","var(--f0)"],["Contattata","var(--f1)"],["Interesse futuro","var(--f7)"],["Interessata","var(--f2)"],["Appuntamento fissato","var(--f3)"],["Piano presentato","var(--f8)"],["Acquisita","var(--f5)"],["Archiviata","var(--f6)"]];
 const FC=Object.fromEntries(FASI), FASI_SCELTA=FASI.map(f=>f[0]).filter(f=>f!=="Da contattare"), PIPE=FASI.map(f=>f[0]).filter(f=>f!=="Archiviata");
-const MOTIVI=["Non interessata","Ha già un ente","Non contattabile"];
+const MOTIVI=["Non interessata","Ha già un ente","Non contattabile","In liquidazione"];
 const ESITI=["Risposto – interessato","Risposto – interessato in futuro","Risposto – non interessato","Risposto – ha già un ente","Non risponde","Richiamare","Appuntamento fissato","Email inviata","Numero errato / inesistente","Acquisita – contratto firmato"];
 const ESITO_FASE={"Risposto – interessato":["Interessata"],"Risposto – interessato in futuro":["Interesse futuro"],"Risposto – non interessato":["Archiviata","Non interessata"],"Risposto – ha già un ente":["Archiviata","Ha già un ente"],
  "Non risponde":["Contattata"],"Richiamare":["Contattata"],"Appuntamento fissato":["Appuntamento fissato"],"Email inviata":["Contattata"],"Numero errato / inesistente":["Archiviata","Non contattabile"],"Acquisita – contratto firmato":["Acquisita"]};
 const SUGG={"Non risponde":["Follow up",1],"Richiamare":["Follow up",2],"Risposto – interessato":["Inviare email",2],"Risposto – interessato in futuro":["Follow up",60],"Appuntamento fissato":["Appuntamento",7],"Email inviata":["Follow up",5],"Numero errato / inesistente":["Cercare contatti",1]};
 const CANALI=["Telefono","Email","Visita","LinkedIn","Altro"];
-const AZIONI=["Chiamare","Follow up","Inviare email","Inviare preventivo","Contattare su LinkedIn","Appuntamento","Cercare contatti","Verificare dati"];
+const AZIONI=["Chiamare","Follow up","Inviare email","Inviare preventivo","Attesa fabbisogno","Appuntamento","Cercare contatti","Verificare dati"];
 const ESITO_STATO="Cambio stato", isCall=a=>a&&a.esito!==ESITO_STATO;
 const addDays=(iso,n)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);return d.toLocaleDateString("sv-SE")};
+const conValore=(l,v)=>v&&!l.includes(v)?l.concat([v]):l;
 const opt=(l,v,vuoto)=>(vuoto!=null?`<option value="">${esc(vuoto)}</option>`:"")+l.map(o=>`<option value="${esc(o)}"${o===v?" selected":""}>${esc(o)}</option>`).join("");
 const faseLabel=x=>x.fase==="Archiviata"&&x.motivo?`Archiviata · ${x.motivo}`:x.fase;
 // dalla più recente alla più vecchia
@@ -388,11 +392,11 @@ function sezioneChiamata(){
       ${c.az.length>1?`<label class="lbl pv-regaz">Azienda<select class="field" data-reg="cf">${c.az.map(a=>`<option value="${esc(cfNorm(a.cf))}"${cfNorm(a.cf)===r.cf?" selected":""}>${esc(a.nome||a.cf)}</option>`).join("")}</select></label>`:""}
       <fieldset class="opts"><legend class="lbl">Com'è andata?</legend><div class="optgrid">${ESITI.map(e=>`<label class="opt"><input type="radio" name="pvEsito" data-reg="esito" value="${esc(e)}"${e===r.esito?" checked":""}><span>${esc(e)}</span></label>`).join("")}</div></fieldset>
       <div class="statobox"><div class="row2"><label class="lbl">Status dell'azienda dopo la chiamata<select class="field" data-reg="fase">${opt(FASI_SCELTA,r.fase)}</select></label>
-        <label class="lbl" ${r.fase==="Archiviata"?"":"hidden"}>Motivo dell'archiviazione<select class="field" data-reg="motivo">${opt(MOTIVI,r.motivo,"Scegli…")}</select></label></div>
+        <label class="lbl" ${r.fase==="Archiviata"?"":"hidden"}>Motivo dell'archiviazione<select class="field" data-reg="motivo">${opt(conValore(MOTIVI,r.motivo),r.motivo,"Scegli…")}</select></label></div>
         <div class="muted small">${r.faseManual?"Status scelto da te.":r.esito?`Proposto in base all'esito (ora è “${esc(faseLabel(s))}”). Cambialo solo se serve.`:"Si imposta da solo con l'esito: cambialo solo se serve."}</div></div>
       <label class="lbl">Note<textarea class="field" data-reg="note" rows="3" placeholder="Con chi hai parlato, cosa è emerso, cosa ti hanno chiesto…">${esc(r.note)}</textarea></label>
       <div class="next"><div class="lbl">Prossimo passo</div>
-        <div class="row2"><select class="field" data-reg="az" aria-label="Prossima azione">${opt(AZIONI,r.az,"Nessuno")}</select><input class="field" type="date" data-reg="due" aria-label="Entro il" value="${esc(r.due)}"></div>
+        <div class="row2"><select class="field" data-reg="az" aria-label="Prossima azione">${opt(conValore(AZIONI,r.az),r.az,"Nessuno")}</select><input class="field" type="date" data-reg="due" aria-label="Entro il" value="${esc(r.due)}"></div>
         <div class="quick">${[[1,"Domani"],[3,"Tra 3 giorni"],[7,"Tra una settimana"],[14,"Tra 2 settimane"]].map(x=>`<button type="button" class="mini" data-pv="reg-due" data-n="${x[0]}">${x[1]}</button>`).join("")}</div></div>
       <details class="more"${r.apriMeta?" open":""}><summary>Data e canale <span class="muted">· ${r.data===oggi()?"oggi":fmtD(r.data)}, ${esc(r.canale.toLowerCase())}</span></summary>
         <div class="row2" style="margin-top:8px"><label class="lbl">Data<input class="field" type="date" data-reg="data" value="${esc(r.data)}"></label>
@@ -468,9 +472,9 @@ function cellaTot(k,l){
   if(k==="dip"||k==="npv")return `<td class="n">${v?v.toLocaleString("it-IT"):"–"}</td>`;
   return `<td class="n${v<0?" neg":""}">${eur(Math.round(v*100)/100)}</td>`}
 function tabAziende(){
-  const f=senzaAccenti(P.azQ||"").trim(),fs=P.azFase||"",o=P.azOrd||{k:"nome",d:1},ordF=FASI.map(z=>z[0]);
+  const f=senzaAccenti(P.azQ||"").trim(),fs=fasiScelte(),o=P.azOrd||{k:"nome",d:1},ordF=FASI.map(z=>z[0]);
   const t=oggi(),sett=addDays(t,7),min=pvNum(P.azMin||"");
-  let l=righeAziendeTab().filter(x=>(!f||senzaAccenti(x.nome+" "+x.cf+" "+x.sede+" "+x.tel).includes(f))&&(!fs||x.fase===fs)
+  let l=righeAziendeTab().filter(x=>(!f||senzaAccenti(x.nome+" "+x.cf+" "+x.sede+" "+x.tel).includes(f))&&(fs.length?fs.includes(x.fase):x.fase!=="Archiviata")
     &&(!P.azProv||x.prov===P.azProv)
     &&(!P.azPv||(P.azPv==="si"?x.npv>0:x.npv===0))
     &&(!P.azCon||(P.azCon==="mai"?!x.ul:!!x.ul))
@@ -502,7 +506,8 @@ function dettaglioAzienda(x){
   </td></tr>`;
 }
 const AZ_ORD=[["nome:1","Nome (A→Z)"],["nome:-1","Nome (Z→A)"],["tot:-1","Budget totale (più alto)"],["tot:1","Budget totale (più basso)"],["disp:-1","Disponibile (più alto)"],["mat:-1","Maturando (più alto)"],["scad:-1","In scadenza 31/12 (più alto)"],["fase:1","Status"],["ultimo:-1","Ultimo contatto (più recente)"],["ultimo:1","Ultimo contatto (più vecchio)"],["dataProssima:1","Prossimo passo (più vicino)"],["npv:-1","N. preventivi"],["prov:1","Provincia"]];
-const filtriAttivi=()=>["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].filter(k=>P[k]).length;
+const fasiScelte=()=>Array.isArray(P.azFase)?P.azFase:P.azFase?[P.azFase]:[];
+const filtriAttivi=()=>["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].filter(k=>Array.isArray(P[k])?P[k].length:P[k]).length;
 function renderAziende(){const el=q("#pvAltro"),o=P.azOrd||{k:"nome",d:1},ov=o.k+":"+o.d;
   const prov=[...new Set(righeAziendeTab().map(x=>x.prov).filter(Boolean))].sort();
   const sel=(id,lab,vals,cur)=>`<select class="field az-f" id="${id}" aria-label="${esc(lab)}">${vals.map(v=>`<option value="${esc(v[0])}"${(cur||"")===v[0]?" selected":""}>${esc(v[1])}</option>`).join("")}</select>`;
@@ -511,7 +516,7 @@ function renderAziende(){const el=q("#pvAltro"),o=P.azOrd||{k:"nome",d:1},ov=o.k
     <button type="button" class="btn primary" data-pv="acq-apri">+ Aggiungi azienda</button></div>
     <div id="pvAzForm">${P.acq&&P.acq.az?`<div class="az-form">${formAcquisita()}</div>`:""}</div>
     <div class="filters az-filtri">
-      ${sel("pvAzFase","Status",[["","Tutti gli status"]].concat(FASI.map(f=>[f[0],f[0]])),P.azFase)}
+      ${filtroFasi()}
       ${sel("pvAzProv","Provincia",[["","Tutte le province"]].concat(prov.map(p=>[p,p])),P.azProv)}
       ${sel("pvAzPv","Preventivi",[["","Con e senza preventivo"],["si","Con preventivo"],["no","Senza preventivo"]],P.azPv)}
       ${sel("pvAzCon","Contatti",[["","Contattate e non"],["mai","Mai contattate"],["si","Già contattate"]],P.azCon)}
@@ -524,6 +529,13 @@ function renderAziende(){const el=q("#pvAltro"),o=P.azOrd||{k:"nome",d:1},ov=o.k
     <div class="filters az-filtri"><label class="az-chk">Ordina per ${sel("pvAzOrd","Ordina per",AZ_ORD.some(x=>x[0]===ov)?AZ_ORD:AZ_ORD.concat([[ov,"Colonna scelta"]]),ov)}</label>
       <span class="muted" style="font-size:13px">Puoi anche cliccare i titoli delle colonne. Clicca un'azienda per vedere tutto.</span></div>
     <div id="pvAzBox">${tabAziende()}</div>`}
+/* filtro status a scelta multipla: senza scelte mostra tutto tranne le archiviate */
+function filtroFasi(){const fs=fasiScelte();
+  const lab=!fs.length?"Tutti gli status (no archiviate)":fs.length===1?fs[0]:fs.length+" status scelti";
+  return `<details class="az-ms" id="pvAzFaseBox"><summary class="field az-f" aria-label="Filtra per status">${esc(lab)}</summary><div class="az-msl">
+    ${FASI.map(f=>`<label class="az-chk"><input type="checkbox" data-azfase="${esc(f[0])}"${fs.includes(f[0])?" checked":""}> ${chip(f[0],f[1])}</label>`).join("")}
+    <p class="muted small">Nessuna spunta = tutti gli status tranne le archiviate.</p>
+    ${fs.length?`<button type="button" class="btn sm" data-pv="az-fasi-tutte">Togli le spunte</button>`:""}</div></details>`}
 function ridisegnaAziende(){const b=q("#pvAzBox");if(b)b.innerHTML=tabAziende()}
 
 /* ---------- pipeline ---------- */
@@ -615,7 +627,8 @@ const mostraReg=()=>q("#pvReg")?.scrollIntoView({behavior:"smooth",block:"start"
 function renderSum(){
   const p=P.p, c=pvCalcola(p);
   P.root.querySelectorAll("[data-out]").forEach(o=>{const k=o.dataset.out;
-    if(k==="askrule")o.innerHTML=c.totale?(c.askPerc
+    if(k==="askrule")o.innerHTML=c.askMan?`Quota Ask scritta a mano: <b>${eur(c.askPrep)}</b> per ciascuna voce, <b>${eur(c.askPrep+c.askGest)}</b> in tutto. Il calcolo automatico darebbe ${eur(c.askAuto)} per voce: svuota il campo per tornare al calcolo automatico.`
+      :c.totale?(c.askPerc
       ?`${c.manuale?"Totale del piano":"Budget"} di ${eur(c.totale)}, da ${eur(c.soglia)} in su: si applica il <b>${esc(p.ask.perc)}%</b> = <b>${eur(c.askPrep)}</b> (arrotondato ai 10 € superiori).`
       :`${c.manuale?"Totale del piano":"Budget"} di ${eur(c.totale)}, sotto ${eur(c.soglia)}: quota Ask <b>${eur(c.askPrep+c.askGest)}</b> in tutto (${eur(c.askPrep)} preparatorie + ${eur(c.askGest)} gestione).`)
       :`Quota Ask: da ${eur(c.soglia)} in su la percentuale; sotto, 1.350 € oltre 3.000 €, 1.000 € da 2.000 a 3.000 €, niente sotto 2.000 €.`;
@@ -625,7 +638,7 @@ function renderSum(){
   P.root.querySelectorAll("[data-eh]").forEach(x=>{if(document.activeElement===x)return;const i=+x.dataset.eh;
     x.value=pvNum((p.corsi[i]||{}).ore)&&pvNum(p.corsi[i].importo)?cifra(c.euroOraCorsi[i]):""});
   const l=(lab,v,cls)=>`<div class="pv-l${cls?" "+cls:""}"><span title="${esc(lab)}">${esc(lab)}</span><b>${v}</b></div>`;
-  const askLab=c.askPerc?` (${p.ask.perc}%)`:"";
+  const askLab=c.askMan?" (a mano)":c.askPerc?` (${p.ask.perc}%)`:"";
   q("#pvSum").innerHTML=`<h2>Riepilogo</h2>
     ${l(c.manuale?"Totale del piano (a mano)":"Budget Fondimpresa",eur(c.totale),"big")}
     <div class="pv-sub">${c.manuale?"Budget "+eur(c.budget)+": ":""}${eur(c.disponibile)} disponibile + ${eur(c.maturando)} maturando</div>
@@ -667,6 +680,7 @@ async function azione(a,el){
   if(a==="reg-salva")return regSalva();
   if(a==="az-riga"){const cf=el.dataset.cf;P.azAperta=P.azAperta===cf?null:cf;ridisegnaAziende();q(`[data-pv="az-riga"][data-cf="${cf}"]`)?.focus({preventScroll:true});return}
   if(a==="az-ord"){const k=el.dataset.k,o=P.azOrd||{k:"nome",d:1};P.azOrd={k,d:o.k===k?-o.d:(colonne().find(c=>c[0]===k)||[])[2]?-1:1};renderAziende();return}
+  if(a==="az-fasi-tutte"){P.azFase=[];renderAziende();const d=q("#pvAzFaseBox");if(d)d.open=true;return}
   if(a==="az-azzera"){["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].forEach(x=>P[x]="");renderAziende();return}
   if(a==="az-apripv"){if(!lascia("pv:"+el.dataset.id))return;P.dirty=false;await azione("apri",{dataset:{id:el.dataset.id}});vista("preventivi");window.scrollTo(0,0);return}
   if(a==="az-nuovopv"){const cf=el.dataset.cf;if(!lascia("az:"+cf))return;const np=nuovo();Object.assign(np.aziende[0],{nome:nomeDi(cf),cf});applicaSaldi(np);
@@ -751,7 +765,9 @@ function nuovoPer(az){
 /* ---------- avvio ---------- */
 function mount(root){
   P.root=root;
-  root.addEventListener("click",e=>{if(!e.target.closest(".pv-cat"))chiudiCat();const b=e.target.closest("[data-pv]");if(b&&root.contains(b)&&!P.busy)azione(b.dataset.pv,b)});
+  // il menu degli status si chiude cliccando fuori
+document.addEventListener("click",e=>{const d=q("#pvAzFaseBox");if(d&&d.open&&!d.contains(e.target))d.open=false});
+root.addEventListener("click",e=>{if(!e.target.closest(".pv-cat"))chiudiCat();const b=e.target.closest("[data-pv]");if(b&&root.contains(b)&&!P.busy)azione(b.dataset.pv,b)});
   // pipeline: una scheda si trascina nella colonna del nuovo status
   let dragCf=null;
   root.addEventListener("dragstart",e=>{const c=e.target.closest(".card");if(c){dragCf=c.dataset.cf;e.dataTransfer.effectAllowed="move"}});
@@ -788,7 +804,8 @@ function mount(root){
       return lavora("Leggo il file dei saldi…",async()=>{P.saldi=await api("pvCaricaSaldi",f.name,await leggiB64(f));const n=P.p?applicaSaldi(P.p):0;if(n)sporco();renderForm();
         toast("Saldi caricati: "+P.saldi.righe.filter(r=>!r.acquisita).length+" aziende")})}
     if(t.id==="pvCalMine"){P.cal.mine=t.checked;renderCal();return}
-    if(t.id==="pvAzFase"){P.azFase=t.value;renderAziende();return}
+    if(t.dataset.azfase!=null){const s=new Set(fasiScelte());t.checked?s.add(t.dataset.azfase):s.delete(t.dataset.azfase);
+      P.azFase=FASI.map(f=>f[0]).filter(f=>s.has(f));renderAziende();const d=q("#pvAzFaseBox");if(d)d.open=true;return}
     if(t.id==="pvAzProv"){P.azProv=t.value;renderAziende();return}
     if(t.id==="pvAzPv"){P.azPv=t.value;renderAziende();return}
     if(t.id==="pvAzCon"){P.azCon=t.value;renderAziende();return}
