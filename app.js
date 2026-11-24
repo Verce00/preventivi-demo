@@ -78,7 +78,7 @@ async function usersPanel(list){
         ${self?"":(u.stato!=="attivo"?`<button class="mini" data-ua="attivo">Approva</button>`:`<button class="mini" data-ua="disattivato">Disattiva</button>`)}
         <button class="mini" data-ua="reset">${self?"Reimposta la mia password":"Reimposta password"}</button>
         ${self?"":(u.ruolo==="admin"?`<button class="mini" data-ua="utente">Togli amministratore</button>`:`<button class="mini" data-ua="admin">Rendi amministratore</button>`)}
-       </div>${self?`<div class="sub" style="margin-top:6px">Non puoi disattivare il tuo account né toglierti i permessi: può farlo solo un altro amministratore.</div>`:""}<div class="temp mono" style="font-size:13px;margin-top:6px"></div></div>
+       </div>${self?`<div class="sub" style="margin-top:6px">Non puoi disattivare il tuo account né toglierti i permessi: può farlo solo un altro amministratore.</div>`:""}<div class="unome" style="display:flex;gap:6px;margin-top:8px;max-width:420px"><input class="field" data-unome value="${esc(u.nome||"")}" placeholder="Nome e cognome" aria-label="Nome e cognome di ${esc(u.user)}" style="flex:1"><button class="mini" data-ua="nome">Salva nome</button></div><div class="temp mono" style="font-size:13px;margin-top:6px"></div></div>
      <div>${chip(u.stato,col[u.stato])}</div></div>`}).join("")}</div>
    <div class="sech" style="margin-top:22px"><h4>Email autorizzate</h4></div>
    <div class="muted" style="font-size:13px;margin-bottom:10px">Chi è in questo elenco può fare il <b>Primo accesso</b> inserendo solo email e password. Il nome che scrivi qui diventa il suo nome utente.</div>
@@ -87,6 +87,7 @@ async function usersPanel(list){
     el("#drawerRoot").querySelectorAll("[data-ua]").forEach(b=>b.onclick=async()=>{
       const row=b.closest("[data-u]"),user=row.dataset.u,a=b.dataset.ua; b.disabled=true;
       try{
+        if(a==="nome"){const l=await api("setNomeUtente",user,row.querySelector("[data-unome]").value);P.utenti=l.map(u=>({user:u.user,nome:u.nome}));usersPanel(l);renderList();toast("Nome salvato");return}
         if(a==="reset"){const t=await api("resetPassword",user);row.querySelector(".temp").textContent="Password provvisoria: "+t;b.disabled=false;return}
         const ch=(a==="admin"||a==="utente")?{ruolo:a}:{stato:a};
         usersPanel(await api("updateUser",user,ch));
@@ -220,10 +221,19 @@ function formAcquisita(){
 
 /* ---------- elenco ---------- */
 // pallino con le iniziali (es. «massimiliano giorsetti» → MG), colore fisso per persona
-function avatar(nome){const n=String(nome||"").trim();if(!n)return "";
-  const p=n.split(/[\s.@_-]+/).filter(Boolean),ini=((p[0]||"")[0]||"")+(p.length>1?p[p.length-1][0]:(p[0]||"")[1]||"");
-  let h=0;for(const c of n.toLowerCase())h=(h*31+c.charCodeAt(0))>>>0;
-  return `<span class="avt" style="--a:hsl(${h%360} 55% 42%)" title="${esc(n)}" aria-label="${esc(n)}">${esc(ini.toUpperCase())}</span>`}
+// chi è un autore: nei dati può esserci l'email (preventivi), il nome (chiamate) o un nome importato da Google.
+// Lo si riporta sempre all'utente, così la stessa persona ha sempre le stesse iniziali e lo stesso colore.
+const nNorm=s=>senzaAccenti(String(s||"").trim().replace(/\s+/g," "));
+function utente(v){const k=nNorm(v);if(!k)return null;const L=P.utenti||[];
+  const u=L.find(x=>nNorm(x.user)===k)||L.find(x=>nNorm(x.nome)===k)||(k.includes("@")?null:L.find(x=>{const n=nNorm(x.nome);return n&&(n.split(" ").reverse().join(" ")===k)}));
+  return u?{id:nNorm(u.user),nome:String(u.nome||"").trim()||String(u.user).split("@")[0]}:{id:k,nome:k.includes("@")?k.split("@")[0]:String(v).trim()}}
+const nomeUtente=v=>{const u=utente(v);return u?u.nome:""};
+// iniziali: prima lettera del nome + prima lettera del cognome (es. «Massimiliano Giorsetti» → MG)
+function iniziali(nome){const p=String(nome||"").trim().split(/[\s._-]+/).filter(Boolean);
+  return (p.length>1?p[0][0]+p[p.length-1][0]:(p[0]||"").slice(0,2)).toUpperCase()}
+function avatar(v){const u=utente(v);if(!u)return "";
+  let h=0;for(const c of u.id)h=(h*31+c.charCodeAt(0))>>>0;
+  return `<span class="avt" style="--a:hsl(${h%360} 55% 42%)" title="${esc(u.nome)}" aria-label="${esc(u.nome)}">${esc(iniziali(u.nome))}</span>`}
 // status dell'azienda del preventivo (se il preventivo ha più aziende, quello della prima)
 function statoPv(x){const cf=cfNorm(String(x.cf||"").split(" + ")[0]);if(!cf)return "";const s=statoDi(cf);return chip(faseLabel(s),FC[s.fase])}
 function renderList(){
@@ -251,8 +261,9 @@ const IC_AREA={
  exc:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>',
  ai:'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
  lin:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+ sic:'<path d="M12 3l8 3v6c0 4.500-3.400 8.200-8 9-4.600-.8-8-4.500-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/>',
  soft:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.700 3.500 5.500"/>'};
-const AREE=[["Qualità (ISO 9001, ISO 14001, ISO 45001), privacy e 231","qual"],["Sostenibilità ed ESG","sost"],["Management e organizzazione","man"],["Digital marketing e comunicazione","dig"],["Excel, dati e software","exc"],["A.I. e sicurezza informatica","ai"],["Lingue straniere","lin"],["Soft skills e gestione del tempo","soft"]];
+const AREE=[["Qualità (ISO 9001, ISO 14001, ISO 45001), privacy e 231","qual"],["Sostenibilità ed ESG","sost"],["Management e organizzazione","man"],["Digital marketing e comunicazione","dig"],["Excel, dati e software","exc"],["A.I. e sicurezza informatica","ai"],["Lingue straniere","lin"],["Soft skills e gestione del tempo","soft"],["Sicurezza obbligatoria","sic"]];
 function riquadriAree(sel){
   const n=a=>P.corsi.filter(c=>c.catalogo===a).length;
   return (sel?`<button type="button" class="pv-cato" data-pv="cat-scegli" data-cod=""><span class="muted">Togli il corso dal catalogo</span></button>`:"")+
@@ -262,7 +273,7 @@ function corpoCat(filtro,sel){
   if(String(filtro||"").trim())return righeCorsi(filtro,sel);
   if(!P.catArea)return riquadriAree(sel);
   const l=P.corsi.filter(c=>c.catalogo===P.catArea);
-  return `<div class="pv-catind"><button type="button" class="mini" data-pv="cat-area" data-area="">‹ Tutte le aree</button><span>${esc(P.catArea)}</span></div>`+l.map(rigaCorso(sel)).join("");
+  return `<div class="pv-catind"><button type="button" class="mini" data-pv="cat-area" data-area="">‹ Tutte le aree</button><span>${esc(P.catArea)}</span></div>`+l.map((c,i)=>(c.sezione&&c.sezione!==(l[i-1]||{}).sezione?`<div class="pv-catg">${esc(c.sezione)}</div>`:"")+rigaCorso(sel)(c)).join("");
 }
 const rigaCorso=sel=>c=>`<button type="button" class="pv-cato${c.codice===sel?" on":""}" data-pv="cat-scegli" data-cod="${esc(c.codice)}"><b>${esc(c.codice)}</b><span>${esc(c.titolo)}</span>${c.ore?`<small>${esc(c.ore)} h</small>`:""}</button>`;
 function righeCorsi(filtro,sel){
@@ -273,7 +284,7 @@ function righeCorsi(filtro,sel){
     (nomi.length?nomi.map(g=>`<div class="pv-catg">${esc(g)}</div>`+gruppi[g].map(rigaCorso(sel)).join("")).join("")
       :`<div class="pv-catno">Nessun corso trovato.</div>`);
 }
-const boxCorsi=c=>`<div class="pv-catbox"><input type="search" class="field" data-cat-cerca placeholder="Cerca in tutto il catalogo…" autocomplete="off" aria-label="Cerca nel catalogo"><div class="pv-catlist">${corpoCat("",c.codice)}</div></div>`;
+const boxCorsi=c=>`<div class="pv-catbox"><input type="search" class="field" data-cat-cerca placeholder="Cerca in tutto il catalogo…" autocomplete="off" aria-label="Cerca nel catalogo"><div class="pv-catlist">${corpoCat("",c.codice)}</div><button type="button" class="pv-catlib" data-pv="cat-libero">+ Corso non in catalogo <span class="muted">(scrivi tu titolo e ore)</span></button></div>`;
 function chiudiCat(){
   const b=P.catAperto!=null?q(`[data-pv="cat-apri"][data-i="${P.catAperto}"]`):P.azAperto!=null?q(`[data-pv="az-apri"][data-i="${P.azAperto}"]`):null;
   P.catAperto=P.azAperto=null;q(".pv-catbox")?.remove();if(b)b.setAttribute("aria-expanded","false");return b}
@@ -313,7 +324,7 @@ function renderForm(){
       ${fld("Titolo del corso",inp(`corsi.${i}.titolo`,{ph:"Scegli dal catalogo o scrivi"}),"pv-span2")}
       ${fld("Docente / fornitore",inp(`corsi.${i}.docente`))}
       ${fld("Date / periodo",inp(`corsi.${i}.periodo`,{ph:"es. ottobre 2027"}))}
-      ${fld(durata(c)?`Ore (da ${durata(c)[0]} a ${durata(c)[1]})`:"Ore",inp(`corsi.${i}.ore`,{num:1}))}
+      ${fld(durata(c)?`Ore (da ${durata(c)[0]} a ${durata(c)[1]})`:"Ore",inp(`corsi.${i}.ore`,{num:1,ph:"ore del corso"})+(durata(c)?`<span class="pv-orech">${durata(c).map(o=>`<button type="button" class="mini${String(c.ore).trim()===o?" on":""}" data-pv="ore-cat" data-i="${i}" data-v="${esc(o)}">${esc(o)} h</button>`).join("")}</span>`:""))}
       ${fld("Min. partecipanti",inp(`corsi.${i}.partecipanti`,{num:1}))}
       ${fld("Note sul corso",`<textarea class="field" data-k="corsi.${i}.note" rows="2" placeholder="Annotazioni su questo corso (restano qui, non vanno nell'Excel)">${esc(c.note||"")}</textarea>`,"pv-spanall")}
     </div>
@@ -407,7 +418,7 @@ function sezioneChiamata(){
 function storico(l){if(!l.length)return "";const puo=a=>P.admin||String(a.user||"").toLowerCase()===String(P.user||"").toLowerCase();
   return `<div class="pv-sto"><b>Storico contatti (${l.length})</b>${l.map(a=>`<div class="pv-stoi"><div class="pv-stoh"><b>${esc(a.esito===ESITO_STATO?"Status cambiato a mano":a.esito)}</b>${chip(faseLabel(a),FC[a.fase])}</div>
     ${puo(a)?`<span class="pv-stob">${a.esito!==ESITO_STATO?`<button type="button" class="mini" data-pv="reg-mod" data-id="${esc(a.id)}">${P.reg&&P.reg.edit===a.id?"In modifica":"Modifica"}</button>`:""}<button type="button" class="mini danger" data-pv="reg-del" data-id="${esc(a.id)}">${P.conferma==="regdel:"+a.id?"Sicuro?":"Elimina"}</button></span>`:"<span></span>"}
-    <small>${fmtD(a.data)} · ${esc(a.canale||"")}${a.autore?" · "+esc(a.autore):""}${a.prossimaAzione||a.dataProssima?` · poi: ${esc(a.prossimaAzione)}${a.dataProssima?" "+fmtD(a.dataProssima):""}`:""}</small>${a.note?`<p>${esc(a.note)}</p>`:""}</div>`).join("")}</div>`}
+    <small>${fmtD(a.data)} · ${esc(a.canale||"")}${a.autore||a.user?" · "+esc(nomeUtente(a.user||a.autore)):""}${a.prossimaAzione||a.dataProssima?` · poi: ${esc(a.prossimaAzione)}${a.dataProssima?" "+fmtD(a.dataProssima):""}`:""}</small>${a.note?`<p>${esc(a.note)}</p>`:""}</div>`).join("")}</div>`}
 // mantiene il punto della pagina quando la sezione si ridisegna
 function ridisegnaReg(){const el=q("#pvReg");if(el)el.outerHTML=sezioneChiamata()}
 function regCambia(t){const r=P.reg,k=t.dataset.reg;if(!r)return;
@@ -499,9 +510,9 @@ function dettaglioAzienda(x){
       ${voce("Saldi aggiornati al",dIt(x.dataS))}${x.acq?voce("Origine","Aggiunta a mano"+(x.s.data?" il "+dIt(x.s.data):"")):""}
       ${Object.keys(e).map(k=>voce(k,typeof e[k]==="number"&&/tot|piano|€|eur/i.test(k)?eur(e[k]):e[k])).join("")}</div>
     <div class="az-sub">Preventivi (${x.pv.length})</div>
-    ${x.pv.length?`<ul class="az-lst">${x.pv.map(p=>`<li><button type="button" class="mini" data-pv="az-apripv" data-id="${esc(p.id)}">Apri</button> ${esc(p.id)} · ${fmtD(p.data)} · ${eur(p.totale)}${p.autore?" · "+esc(p.autore):""}</li>`).join("")}</ul>`:'<div class="muted small">Nessun preventivo.</div>'}
+    ${x.pv.length?`<ul class="az-lst">${x.pv.map(p=>`<li><button type="button" class="mini" data-pv="az-apripv" data-id="${esc(p.id)}">Apri</button> ${esc(p.id)} · ${fmtD(p.data)} · ${eur(p.totale)}${p.autore?" · "+esc(nomeUtente(p.autore)):""}</li>`).join("")}</ul>`:'<div class="muted small">Nessun preventivo.</div>'}
     <div class="az-sub">Ultimi contatti (${cs.length})</div>
-    ${cs.length?`<ul class="az-lst">${cs.slice(0,5).map(a=>`<li>${fmtD(a.data)} · ${esc(a.esito===ESITO_STATO?"Status cambiato a mano":a.esito)} · ${esc(faseLabel(a))}${a.autore?" · "+esc(a.autore):""}${a.note?`<br><small>${esc(a.note)}</small>`:""}</li>`).join("")}</ul>`:'<div class="muted small">Mai contattata.</div>'}
+    ${cs.length?`<ul class="az-lst">${cs.slice(0,5).map(a=>`<li>${fmtD(a.data)} · ${esc(a.esito===ESITO_STATO?"Status cambiato a mano":a.esito)} · ${esc(faseLabel(a))}${a.autore||a.user?" · "+esc(nomeUtente(a.user||a.autore)):""}${a.note?`<br><small>${esc(a.note)}</small>`:""}</li>`).join("")}</ul>`:'<div class="muted small">Mai contattata.</div>'}
     <div class="az-act"><button type="button" class="btn sm primary" data-pv="az-nuovopv" data-cf="${esc(x.cf)}">+ Nuovo preventivo</button><button type="button" class="btn sm" data-pv="vai-az" data-cf="${esc(x.cf)}">Registra una chiamata</button></div>
   </td></tr>`;
 }
@@ -705,6 +716,8 @@ async function azione(a,el){
   if(a==="del-az"){p.aziende.splice(i,1);sporco();renderForm();return}
   if(a==="add-corso"){p.corsi.push(corsoVuoto());sporco();renderForm();P.root.querySelectorAll('[data-k$=".titolo"]')[p.corsi.length-1]?.focus();return}
   if(a==="del-corso"){p.corsi.splice(i,1);sporco();renderForm();return}
+  if(a==="ore-cat"){p.corsi[i].ore=el.dataset.v;sporco();renderForm();return}
+  if(a==="cat-libero"){const k=P.catAperto,c=p.corsi[k];if(!c)return;if(c.codice){c.titolo="";c.ore=""}c.codice="";P.catAperto=null;sporco();renderForm();q(`[data-k="corsi.${k}.titolo"]`)?.focus();return}
   if(a==="residuo"){p.corsi[i].residuo=el.dataset.v==="1";sporco();renderForm();return}
   if(a==="az-apri"){if(P.azAperto===i){chiudiCat();return}P.catAperto=null;P.azAperto=i;renderForm();
     q("[data-az-cerca]")?.focus({preventScroll:true});const l=q(".pv-catlist"),on=l&&l.querySelector(".pv-cato.on");if(on)l.scrollTop=on.offsetTop-60;return}
@@ -726,7 +739,7 @@ async function azione(a,el){
   if(a==="cat-area"){P.catArea=el.dataset.area||null;const l=q(".pv-catlist");if(!l)return;l.innerHTML=corpoCat("",(p.corsi[P.catAperto]||{}).codice);l.scrollTop=0;l.querySelector(".pv-cato,.mini")?.focus({preventScroll:true});return}
   if(a==="cat-scegli"){const c=p.corsi[P.catAperto],hit=P.corsi.find(z=>z.codice===el.dataset.cod),k=P.catAperto;if(!c)return;
     if(hit){c.codice=hit.codice;c.titolo=hit.titolo;const o=orePrese(hit);if(o)c.ore=o}else c.codice="";
-    P.catAperto=null;sporco();renderForm();q(`[data-pv="cat-apri"][data-i="${k}"]`)?.focus({preventScroll:true});return}
+    P.catAperto=null;sporco();renderForm();(hit?q(`[data-k="corsi.${k}.ore"]`):q(`[data-pv="cat-apri"][data-i="${k}"]`))?.focus({preventScroll:true});return}
   if(a==="ricarica-saldi")return lavora("Leggo il foglio dei saldi…",async()=>{P.saldi=await api("pvSaldi");const n=applicaSaldi(p);if(n)sporco();renderForm();
     toast(P.saldi.errore||(n?"Saldi aggiornati dal foglio":"Saldi ricaricati: nessuna azienda di questo preventivo è nel foglio"))});
   if(a==="imposta-saldi"){P.collega=!P.collega;renderForm();if(P.collega)q("#pvLinkSaldi")?.focus();return}
@@ -835,7 +848,7 @@ function avvia(){
   el("#pvNegato").hidden=true;q("#pvTabs").hidden=false;q("#pvWrap").hidden=P.vista!=="preventivi";
   api("pvInit").then(r=>{
     P.D=r.defaults;P.corsi=r.corsi;P.corsiCrm=r.corsiCrm||[];P.lista=r.lista;P.contatti=r.contatti||[];P.admin=!!r.admin;if(r.saldi)P.saldi=r.saldi;
-    P.user=r.user;P.foglio="";P.avviso=r.avviso||"";
+    P.user=r.user;P.utenti=r.utenti||[];P.foglio="";P.avviso=r.avviso||"";
     el("#pvMe").innerHTML=`<button class="mebtn" id="meBtn" type="button" aria-haspopup="true"><span class="avi pv-avi">${esc(String(r.me||"?").trim().charAt(0).toUpperCase())}</span><span>${esc(r.me||"")}</span><span aria-hidden="true">▾</span></button>`;
     // azienda arrivata dal pulsante «Preventivo» della scheda azienda del CRM
     let az=null;try{az=JSON.parse(store("pv.dalcrm")||"null")}catch(e){}
