@@ -109,6 +109,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS acquisite (cf TEXT PRIMARY KEY, nome TEXT, disponibile TEXT, maturando TEXT, scadenza TEXT, data TEXT, autore TEXT);
   CREATE TABLE IF NOT EXISTS saldi (cf TEXT, nome TEXT, disponibile REAL, maturando REAL, scadenza REAL);
   CREATE TABLE IF NOT EXISTS impostazioni (k TEXT PRIMARY KEY, v TEXT);
+  CREATE TABLE IF NOT EXISTS aziende_mod (cf TEXT PRIMARY KEY, dati TEXT, autore TEXT, il TEXT);
 `);
 if (!db.prepare('PRAGMA table_info(saldi)').all().some(c => c.name === 'data')) db.exec('ALTER TABLE saldi ADD COLUMN data TEXT');
 if (!db.prepare('PRAGMA table_info(saldi)').all().some(c => c.name === 'extra')) db.exec('ALTER TABLE saldi ADD COLUMN extra TEXT');
@@ -293,6 +294,16 @@ function saldiTutti_() {
   const visti = new Set(righe.map(r => r.cf));
   const acq = tutti('SELECT * FROM acquisite').map(r => ({ cf: cfNorm(r.cf), nome: String(r.nome || '').trim(), disponibile: pvNum(r.disponibile),
     maturando: pvNum(r.maturando), scadenza: pvNum(r.scadenza), data: r.data || '', acquisita: true })).filter(r => !visti.has(r.cf));
+  // dati modificati a mano dalla pagina: stanno a parte, così restano anche quando si ricarica il file dei saldi
+  const mod = new Map(tutti('SELECT * FROM aziende_mod').map(m => { let d = null; try { d = JSON.parse(m.dati); } catch (e) {} return [cfNorm(m.cf), Object.assign({}, d, { modDa: m.autore || '', modIl: m.il || '' })]; }));
+  righe.concat(acq).forEach(r => {
+    const m = mod.get(r.cf); if (!m) return;
+    if (m.nome) { if (m.nome !== r.nome) r.nomeFile = r.nome; r.nome = m.nome; }
+    const ex = Object.assign({}, r.extra);
+    Object.keys(m.campi || {}).forEach(k => { const v = String(m.campi[k] == null ? '' : m.campi[k]).trim(); if (v) ex[k] = v; else delete ex[k]; });
+    if (Object.keys(ex).length) r.extra = ex; else delete r.extra;
+    r.mod = { da: m.modDa, il: m.modIl };
+  });
   return { righe: righe.concat(acq), data: imp('saldiData'), link: '', file: imp('saldiFile'), errore: '', senzaNome: righe.filter(r => !r.nome).length };
 }
 const valore = v => {
@@ -475,6 +486,28 @@ API.pvAcquisita = (token, a) => {
   esegui(`INSERT INTO acquisite (cf, nome, disponibile, maturando, scadenza, data, autore) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(cf) DO UPDATE SET nome=excluded.nome, disponibile=excluded.disponibile, maturando=excluded.maturando, scadenza=excluded.scadenza, data=excluded.data, autore=excluded.autore`,
     cf, nome, pvNum(a.disponibile).toFixed(2), pvNum(a.maturando).toFixed(2), pvNum(a.scadenza).toFixed(2), oggi(), me.user);
+  return saldiTutti_();
+};
+// modifica dei dati di un'azienda (nome e informazioni). I saldi del file Fondimpresa non si toccano;
+// per le aziende aggiunte a mano si possono correggere anche disponibile, maturando e scadenza.
+API.pvModificaAzienda = (token, cf, d) => {
+  const me = auth_(token);
+  cf = cfNorm(cf); d = d || {};
+  const inFile = uno('SELECT cf FROM saldi WHERE cf = ?', cf), acq = uno('SELECT * FROM acquisite WHERE cf = ?', cf);
+  if (!inFile && !acq) throw errore('Azienda non trovata nell\'elenco: ricarica la pagina.');
+  // si salvano solo i campi cambiati, sommati a quelli cambiati le volte prima: gli altri continuano a venire dal file dei saldi
+  let prima = {}; try { prima = JSON.parse((uno('SELECT dati FROM aziende_mod WHERE cf = ?', cf) || {}).dati || '{}') || {}; } catch (e) {}
+  const nome = 'nome' in d ? String(d.nome || '').trim().slice(0, 200) : String(prima.nome || '');
+  if ('nome' in d && !nome) throw errore('La ragione sociale non può essere vuota.');
+  const campi = Object.assign({}, prima.campi);
+  Object.keys(d.campi || {}).slice(0, 60).forEach(k => { const t = String(k).trim().slice(0, 80); if (t && !/^(cf|nome)$/i.test(t)) campi[t] = String(d.campi[k] == null ? '' : d.campi[k]).trim().slice(0, 500); });
+  transazione(() => {
+    esegui(`INSERT INTO aziende_mod (cf, dati, autore, il) VALUES (?,?,?,?)
+      ON CONFLICT(cf) DO UPDATE SET dati=excluded.dati, autore=excluded.autore, il=excluded.il`, cf, JSON.stringify(nome ? { nome, campi } : { campi }), me.user, new Date().toISOString());
+    if (acq && !inFile) esegui('UPDATE acquisite SET nome = ?, disponibile = ?, maturando = ?, scadenza = ? WHERE cf = ?', nome || acq.nome,
+      'disponibile' in d ? pvNum(d.disponibile).toFixed(2) : acq.disponibile, 'maturando' in d ? pvNum(d.maturando).toFixed(2) : acq.maturando, 'scadenza' in d ? pvNum(d.scadenza).toFixed(2) : acq.scadenza, cf);
+  });
+  log('Azienda modificata:', cf, 'da', me.user);
   return saldiTutti_();
 };
 API.pvSaldi = token => { auth_(token); return saldiTutti_(); };

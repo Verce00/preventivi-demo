@@ -508,9 +508,25 @@ function tabAziende(){
   return `<p class="az-sum">${l.length===1?"1 azienda":l.length+" aziende"} · budget totale ${eur(somma)}</p>
     <div class="az-wrap"><table class="az-tab"><thead><tr><th class="az-num">#</th>${COL.map(th).join("")}</tr></thead><tbody>${l.map(riga).join("")||`<tr><td colspan="${COL.length+1}" class="muted">Nessuna azienda trovata.</td></tr>`}</tbody>${l.length?`<tfoot><tr><td></td>${COL.map(c=>cellaTot(c[0],l)).join("")}</tr></tfoot>`:""}</table></div>`;
 }
+// modifica dei dati dell'azienda, come nella scheda del CRM. I campi cambiati restano anche quando si ricarica il file dei saldi
+const AZ_BASE=[["Telefono",/telef|cell/i],["Email",/mail|pec/i],["Sede",/sede|indirizzo|comune|citt/i],["Dipendenti",/dipend/i],["Referente",/referent|contatto|persona/i],["Note",/^note/i]];
+function formAzienda(x){
+  const e=x.s.extra||{},ch=Object.keys(e),acq=!!x.s.acquisita;
+  const base=AZ_BASE.filter(([,re])=>!ch.some(k=>re.test(k))).map(([k])=>k);
+  const campo=(k,v,lungo)=>`<label class="${lungo?"az-mfull":""}">${esc(k)}${lungo?`<textarea class="field" data-azm="${esc(k)}" rows="2">${esc(v)}</textarea>`:`<input class="field" data-azm="${esc(k)}" value="${esc(v)}" autocomplete="off">`}</label>`;
+  const soldi=(k,lab,v)=>`<label>${lab}<input class="field" data-azs="${k}" inputmode="decimal" value="${esc(v?cifra(v):"")}" placeholder="0,00" autocomplete="off"></label>`;
+  return `<div class="az-mod" data-cf="${esc(x.cf)}"><div class="az-sub">Modifica i dati dell'azienda</div>
+    <div class="az-mgrid"><label class="az-mfull">Ragione sociale<input class="field" data-azm-nome value="${esc(x.nome)}" autocomplete="off"></label>
+      <label>Codice fiscale<input class="field" value="${esc(x.cf)}" readonly></label>
+      ${acq?soldi("disponibile","Disponibile €",x.s.disponibile)+soldi("maturando","Maturando €",x.s.maturando)+soldi("scadenza","In scadenza 31/12 €",x.s.scadenza):""}
+      ${ch.map(k=>campo(k,e[k],String(e[k]).length>60)).join("")}${base.map(k=>campo(k,"",k==="Note")).join("")}</div>
+    <p class="small muted">${acq?"Azienda aggiunta a mano: puoi correggere anche i saldi.":"Disponibile, maturando e scadenza arrivano dal file Fondimpresa e si aggiornano ricaricando il file."} Le modifiche restano anche quando si carica un nuovo file dei saldi.</p>
+    <div class="az-act"><button type="button" class="btn sm primary" data-pv="az-mod-salva" data-cf="${esc(x.cf)}">Salva dati</button><button type="button" class="btn sm" data-pv="az-mod" data-cf="">Annulla</button></div></div>`;
+}
 function dettaglioAzienda(x){
   const e=x.s.extra||{},cs=contattiDi(x.cf);
   const voce=(t,v)=>v===""||v==null?"":`<div><span>${esc(t)}</span>${esc(v)}</div>`;
+  if(P.azMod===x.cf&&x.s.cf)return `<tr class="az-det"><td colspan="${colonne().length+1}">${formAzienda(x)}</td></tr>`;
   return `<tr class="az-det"><td colspan="${colonne().length+1}">
     <div class="az-grid">${voce("Ragione sociale",x.nome)}${voce("Codice fiscale",x.cf)}${voce("Status",faseLabel(x))}
       ${voce("Disponibile",eur(x.disp))}${voce("Maturando",eur(x.mat))}${voce("Totale",eur(x.tot))}${voce("In scadenza 31/12",x.scad?eur(x.scad):"")}
@@ -520,7 +536,8 @@ function dettaglioAzienda(x){
     ${x.pv.length?`<ul class="az-lst">${x.pv.map(p=>`<li><button type="button" class="mini" data-pv="az-apripv" data-id="${esc(p.id)}">Apri</button> ${esc(p.id)} · ${fmtD(p.data)} · ${eur(p.totale)}${p.autore?" · "+esc(nomeUtente(p.autore)):""}</li>`).join("")}</ul>`:'<div class="muted small">Nessun preventivo.</div>'}
     <div class="az-sub">Ultimi contatti (${cs.length})</div>
     ${cs.length?`<ul class="az-lst">${cs.slice(0,5).map(a=>`<li>${fmtD(a.data)} · ${esc(a.esito===ESITO_STATO?"Status cambiato a mano":a.esito)} · ${esc(faseLabel(a))}${a.autore||a.user?" · "+esc(nomeUtente(a.user||a.autore)):""}${a.note?`<br><small>${esc(a.note)}</small>`:""}</li>`).join("")}</ul>`:'<div class="muted small">Mai contattata.</div>'}
-    <div class="az-act"><button type="button" class="btn sm primary" data-pv="az-nuovopv" data-cf="${esc(x.cf)}">+ Nuovo preventivo</button><button type="button" class="btn sm" data-pv="vai-az" data-cf="${esc(x.cf)}">Registra una chiamata</button></div>
+    ${x.s.mod?`<div class="small muted">Dati modificati a mano${x.s.mod.da?" da "+esc(nomeUtente(x.s.mod.da)):""}${x.s.mod.il?" il "+dIt(x.s.mod.il.slice(0,10)):""}${x.s.nomeFile?` · nel file dei saldi: «${esc(x.s.nomeFile)}»`:""}</div>`:""}
+    <div class="az-act"><button type="button" class="btn sm primary" data-pv="az-nuovopv" data-cf="${esc(x.cf)}">+ Nuovo preventivo</button><button type="button" class="btn sm" data-pv="vai-az" data-cf="${esc(x.cf)}">Registra una chiamata</button>${x.s.cf?`<button type="button" class="btn sm" data-pv="az-mod" data-cf="${esc(x.cf)}">Modifica dati</button>`:""}</div>
   </td></tr>`;
 }
 const AZ_ORD=[["nome:1","Nome (A→Z)"],["nome:-1","Nome (Z→A)"],["tot:-1","Budget totale (più alto)"],["tot:1","Budget totale (più basso)"],["disp:-1","Disponibile (più alto)"],["mat:-1","Maturando (più alto)"],["scad:-1","In scadenza 31/12 (più alto)"],["fase:1","Status"],["ultimo:-1","Ultimo contatto (più recente)"],["ultimo:1","Ultimo contatto (più vecchio)"],["dataProssima:1","Prossimo passo (più vicino)"],["npv:-1","N. preventivi"],["prov:1","Provincia"]];
@@ -696,7 +713,17 @@ async function azione(a,el){
   if(a==="vista"){vista(el.dataset.v);return}
   if(a==="vai-az"){return vaiAzienda(el.dataset.cf)}
   if(a==="reg-salva")return regSalva();
-  if(a==="az-riga"){const cf=el.dataset.cf;P.azAperta=P.azAperta===cf?null:cf;ridisegnaAziende();q(`[data-pv="az-riga"][data-cf="${cf}"]`)?.focus({preventScroll:true});return}
+  if(a==="az-mod"){P.azMod=el.dataset.cf||null;ridisegnaAziende();if(P.azMod)q(".az-mod [data-azm-nome]")?.focus();return}
+  if(a==="az-mod-salva"){const cf=el.dataset.cf,box=el.closest(".az-mod"),x=righeAziendeTab().find(z=>z.cf===cf);if(!box||!x)return;
+    const e=x.s.extra||{},d={campi:{}},nome=box.querySelector("[data-azm-nome]").value.trim();
+    if(!nome){toast("La ragione sociale non può essere vuota");return}
+    if(nome!==x.nome)d.nome=nome;
+    // si mandano solo i campi cambiati
+    box.querySelectorAll("[data-azm]").forEach(i=>{const k=i.dataset.azm,v=i.value.trim();if(v!==String(e[k]==null?"":e[k]).trim())d.campi[k]=v});
+    box.querySelectorAll("[data-azs]").forEach(i=>{const k=i.dataset.azs;if(pvNum(i.value)!==(x.s[k]||0))d[k]=i.value});
+    if(!("nome" in d)&&!Object.keys(d.campi).length&&!["disponibile","maturando","scadenza"].some(k=>k in d)){P.azMod=null;ridisegnaAziende();toast("Nessuna modifica");return}
+    return lavora("Salvo i dati dell'azienda…",async()=>{P.saldi=await api("pvModificaAzienda",cf,d);P.azMod=null;ridisegnaAziende();P.stato="Dati dell'azienda salvati";toast("Dati dell'azienda salvati")})}
+  if(a==="az-riga"){const cf=el.dataset.cf;if(P.azAperta!==cf)P.azMod=null;P.azAperta=P.azAperta===cf?null:cf;ridisegnaAziende();q(`[data-pv="az-riga"][data-cf="${cf}"]`)?.focus({preventScroll:true});return}
   if(a==="az-ord"){const k=el.dataset.k,o=P.azOrd||{k:"nome",d:1};P.azOrd={k,d:o.k===k?-o.d:(colonne().find(c=>c[0]===k)||[])[2]?-1:1};renderAziende();return}
   if(a==="az-fasi-tutte"){P.azFase=[];renderAziende();const d=q("#pvAzFaseBox");if(d)d.open=true;return}
   if(a==="az-azzera"){["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].forEach(x=>P[x]="");renderAziende();return}
