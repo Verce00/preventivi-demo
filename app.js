@@ -262,23 +262,30 @@ const IC_AREA={
  ai:'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
  lin:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
  sic:'<path d="M12 3l8 3v6c0 4.500-3.400 8.200-8 9-4.600-.8-8-4.500-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/>',
+ siclav:'<path d="M4 15a8 8 0 0 1 16 0z"/><path d="M12 7v4M2.5 15h19M7 19h10"/>',
+ sicatt:'<path d="M4 20h16M7 20V9h6l3 5v6"/><path d="M13 9V4h2M7 13h9"/>',
+ sicrspp:'<path d="M12 3l8 3v6c0 4.500-3.400 8.200-8 9-4.600-.8-8-4.500-8-9V6z"/><circle cx="12" cy="11" r="2.500"/><path d="M8.500 17c.8-1.800 2-2.700 3.500-2.700s2.700.9 3.500 2.700"/>',
+ sicagg:'<path d="M20 12a8 8 0 1 1-2.400-5.700"/><path d="M20 4v4h-4"/><path d="M12 8v4l3 2"/>',
  soft:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6"/><path d="M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.700 3.500 5.500"/>'};
-const AREE=[["Qualità (ISO 9001, ISO 14001, ISO 45001), privacy e 231","qual"],["Sostenibilità ed ESG","sost"],["Management e organizzazione","man"],["Digital marketing e comunicazione","dig"],["Excel, dati e software","exc"],["A.I. e sicurezza informatica","ai"],["Lingue straniere","lin"],["Soft skills e gestione del tempo","soft"],["Sicurezza obbligatoria","sic"]];
+const AREE=[["Qualità (ISO 9001, ISO 14001, ISO 45001), privacy e 231","qual"],["Sostenibilità ed ESG","sost"],["Management e organizzazione","man"],["Digital marketing e comunicazione","dig"],["Excel, dati e software","exc"],["A.I. e sicurezza informatica","ai"],["Lingue straniere","lin"],["Soft skills e gestione del tempo","soft"],
+ ["Sicurezza · Formazione lavoratori, preposti e spazi confinati","siclav"],["Sicurezza · Abilitazioni attrezzature di lavoro","sicatt"],["Sicurezza · RSPP / ASPP","sicrspp"],["Sicurezza · Aggiornamenti","sicagg"]];
+// la sicurezza obbligatoria ha un riquadro per ogni area del catalogo (lavoratori, attrezzature, RSPP, aggiornamenti)
+const areaCat=c=>c.catalogo==="Sicurezza obbligatoria"&&c.sezione?"Sicurezza · "+c.sezione:c.catalogo;
 function riquadriAree(sel){
-  const n=a=>P.corsi.filter(c=>c.catalogo===a).length;
+  const n=a=>P.corsi.filter(c=>areaCat(c)===a).length;
   return (sel?`<button type="button" class="pv-cato" data-pv="cat-scegli" data-cod=""><span class="muted">Togli il corso dal catalogo</span></button>`:"")+
    `<div class="pv-aree">${AREE.map(a=>`<button type="button" class="pv-cato pv-area" data-pv="cat-area" data-area="${esc(a[0])}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC_AREA[a[1]]}</svg><span>${esc(a[0])}</span><small>${n(a[0])}</small></button>`).join("")}</div>`;
 }
 function corpoCat(filtro,sel){
   if(String(filtro||"").trim())return righeCorsi(filtro,sel);
   if(!P.catArea)return riquadriAree(sel);
-  const l=P.corsi.filter(c=>c.catalogo===P.catArea);
-  return `<div class="pv-catind"><button type="button" class="mini" data-pv="cat-area" data-area="">‹ Tutte le aree</button><span>${esc(P.catArea)}</span></div>`+l.map((c,i)=>(c.sezione&&c.sezione!==(l[i-1]||{}).sezione?`<div class="pv-catg">${esc(c.sezione)}</div>`:"")+rigaCorso(sel)(c)).join("");
+  const l=P.corsi.filter(c=>areaCat(c)===P.catArea);
+  return `<div class="pv-catind"><button type="button" class="mini" data-pv="cat-area" data-area="">‹ Tutte le aree</button><span>${esc(P.catArea)}</span></div>`+l.map(rigaCorso(sel)).join("");
 }
 const rigaCorso=sel=>c=>`<button type="button" class="pv-cato${c.codice===sel?" on":""}" data-pv="cat-scegli" data-cod="${esc(c.codice)}"><b>${esc(c.codice)}</b><span>${esc(c.titolo)}</span>${c.ore?`<small>${esc(c.ore)} h</small>`:""}</button>`;
 function righeCorsi(filtro,sel){
   const f=senzaAccenti(filtro).trim(), gruppi={};
-  P.corsi.filter(c=>!f||senzaAccenti(c.codice+" "+c.titolo).includes(f)).forEach(c=>{(gruppi[c.catalogo||"Corsi"]=gruppi[c.catalogo||"Corsi"]||[]).push(c)});
+  P.corsi.filter(c=>!f||senzaAccenti(c.codice+" "+c.titolo).includes(f)).forEach(c=>{const g=areaCat(c)||"Corsi";(gruppi[g]=gruppi[g]||[]).push(c)});
   const nomi=Object.keys(gruppi);
   return (!f&&sel?`<button type="button" class="pv-cato" data-pv="cat-scegli" data-cod=""><span class="muted">Togli il corso dal catalogo</span></button>`:"")+
     (nomi.length?nomi.map(g=>`<div class="pv-catg">${esc(g)}</div>`+gruppi[g].map(rigaCorso(sel)).join("")).join("")
@@ -734,7 +741,7 @@ async function azione(a,el){
       const vuota=p.aziende.find(z=>!z.nome.trim()&&!cfNorm(z.cf));
       if(vuota){Object.assign(vuota,{nome:x.nome.trim(),cf});applicaSaldi(p);sporco()}
       P.acq=null;renderForm();toast(vuota?"Azienda aggiunta e inserita nel preventivo":"Azienda aggiunta: la trovi in «Scegli azienda…»")})}
-  if(a==="cat-apri"){if(P.catAperto===i){chiudiCat();return}P.azAperto=null;P.catAperto=i;P.catArea=(P.corsi.find(z=>z.codice===p.corsi[i].codice)||{}).catalogo||null;renderForm();
+  if(a==="cat-apri"){if(P.catAperto===i){chiudiCat();return}P.azAperto=null;P.catAperto=i;P.catArea=areaCat(P.corsi.find(z=>z.codice===p.corsi[i].codice)||{})||null;renderForm();
     q("[data-cat-cerca]")?.focus({preventScroll:true});const l=q(".pv-catlist"),on=l&&l.querySelector(".pv-cato.on");if(on)l.scrollTop=on.offsetTop-60;return}
   if(a==="cat-area"){P.catArea=el.dataset.area||null;const l=q(".pv-catlist");if(!l)return;l.innerHTML=corpoCat("",(p.corsi[P.catAperto]||{}).codice);l.scrollTop=0;l.querySelector(".pv-cato,.mini")?.focus({preventScroll:true});return}
   if(a==="cat-scegli"){const c=p.corsi[P.catAperto],hit=P.corsi.find(z=>z.codice===el.dataset.cod),k=P.catAperto;if(!c)return;
