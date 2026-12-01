@@ -459,10 +459,24 @@ function quoteDi(tot){if(!tot)return {ask:0,rev:0,doc:0};const D=P.D||{ask:{}},A
   // Ask: 32% (16% preparazione + 16% gestione) da soglia in su; sotto: oltre 3.000 € = 1.350, da 2.000 a 3.000 € = 1.000, sotto 2.000 € = 0
   const ask=tot>=c.soglia?Math.round((c.askPrep+c.askGest)*100)/100:tot>3000?1350:tot>=2000?1000:0;
   return {ask,rev:c.revisore,doc:Math.round((tot-ask-c.revisore)*100)/100}}
+const r2=v=>Math.round(v*100)/100;
+const budgetDi=s=>s?(s.disponibile||0)+(s.maturando||0):0;
+// aziende unite in un piano interaziendale (lei compresa), solo quelle ancora nell'elenco
+const gruppoDi=cf=>{const s=saldoDi(cf);return s&&s.inter&&s.inter.length?[cf].concat(s.inter.filter(c=>saldoDi(c))):[cf]};
+/* importi di un'azienda: dal preventivo salvato più recente, se c'è; se no il preventivo classico sul budget
+   (per un piano interaziendale sulla somma dei budget). Con più aziende ognuna ha la sua parte, in proporzione al budget. */
+function importiDi(cf,pv){
+  const p=pv.find(z=>z.ask!=null);
+  if(p){const q=p.quote&&p.quote[cf]!=null?p.quote[cf]:1/Math.max(1,String(p.cf||"").split(" + ").length);
+    return {tot:r2(p.totale*q),ask:r2(p.ask*q),rev:r2(p.rev*q),doc:r2(p.doc*q),daPv:p.id,interPv:String(p.cf||"").includes(" + ")}}
+  const g=gruppoDi(cf),mio=budgetDi(saldoDi(cf));
+  if(g.length<2)return Object.assign({tot:mio},quoteDi(mio));
+  const somma=g.reduce((t,c)=>t+budgetDi(saldoDi(c)),0),q=quoteDi(somma),k=somma?mio/somma:1/g.length;
+  return {tot:mio,ask:r2(q.ask*k),rev:r2(q.rev*k),doc:r2(q.doc*k),gruppo:{somma,ask:q.ask,rev:q.rev,doc:q.doc}}}
 function righeAziendeTab(){
   return aziendeTutte().map(x=>{const s=saldoDi(x.cf)||{},ul=contattiDi(x.cf).find(isCall),pv=P.lista.filter(p=>String(p.cf||"").split(" + ").includes(x.cf));
-    return Object.assign(x,{s,disp:s.disponibile||0,mat:s.maturando||0,tot:(s.disponibile||0)+(s.maturando||0),scad:s.scadenza||0,dataS:s.data||"",
-      tel:extraDi(s,/telef|cell/i),sede:extraDi(s,/sede|indirizzo|comune|citt/i),prov:((extraDi(s,/sede|indirizzo|comune|citt/i).match(/\(([A-Za-z]{2})\)\s*$/)||[])[1]||"").toUpperCase(),ul,ultimo:ul?ul.data:"",pv,npv:pv.length,acq:!!s.acquisita},dipDi(s),quoteDi((s.disponibile||0)+(s.maturando||0)))});
+    return Object.assign(x,{s,disp:s.disponibile||0,mat:s.maturando||0,scad:s.scadenza||0,dataS:s.data||"",inter:(s.inter||[]).filter(c=>saldoDi(c)),
+      tel:extraDi(s,/telef|cell/i),sede:extraDi(s,/sede|indirizzo|comune|citt/i),prov:((extraDi(s,/sede|indirizzo|comune|citt/i).match(/\(([A-Za-z]{2})\)\s*$/)||[])[1]||"").toUpperCase(),ul,ultimo:ul?ul.data:"",pv,npv:pv.length,acq:!!s.acquisita},dipDi(s),importiDi(x.cf,pv))});
 }
 const AZ_COL=[["nome","Azienda"],["dip","Dipendenti",1],["fase","Status"],["disp","Disponibile",1],["mat","Maturando",1],["tot","Totale",1],["scad","Scad. 31/12",1],["dataS","Saldi al"],["tel","Telefono"],["ultimo","Ultimo contatto"],["dataProssima","Prossimo passo"],["npv","Preventivi",1]];
 const BU_COL=[["nome","Azienda"],["dip","Dipendenti",1],["fase","Status"],["disp","Disponibile",1],["mat","Maturando",1],["tot","Totale",1],["scad","Scad. 31/12",1],["ask","Ask",1],["rev","Rev",1],["doc","Docenza",1],["dataS","Saldi al"]];
@@ -470,12 +484,12 @@ const colonne=()=>P.vista==="budget"?BU_COL:AZ_COL;
 // colonne da sommare nella riga dei totali
 const SOMMA=["dip","disp","mat","tot","scad","ask","rev","doc","npv"];
 function cella(k,x){switch(k){
-  case "nome":return `<td class="az-nome"><b>${esc(x.nome)}</b><small>${esc(x.cf)}${x.acq?" · aggiunta a mano":""}${x.sede?" · "+esc(x.sede):""}</small></td>`;
+  case "nome":return `<td class="az-nome"><b>${esc(x.nome)}</b><small>${esc(x.cf)}${x.acq?" · aggiunta a mano":""}${x.sede?" · "+esc(x.sede):""}</small>${x.inter.length||x.daPv?`<small class="az-tag">${x.inter.length?"Interaziendale con "+esc(x.inter.map(nomeDi).join(", ")):""}${x.inter.length&&x.daPv?" · ":""}${x.daPv?"Importi dal preventivo "+esc(x.daPv):""}</small>`:""}</td>`;
   case "dip":return `<td class="n">${esc(x.dipT)||"–"}</td>`;
   case "fase":return `<td>${chip(faseLabel(x),FC[x.fase])}</td>`;
   case "disp":case "mat":case "ask":case "rev":return `<td class="n">${eur(x[k])}</td>`;
   case "doc":return `<td class="n${x.doc<0?" neg":""}">${eur(x.doc)}</td>`;
-  case "tot":return `<td class="n"><b>${eur(x.tot)}</b></td>`;
+  case "tot":return `<td class="n"><b>${eur(x.tot)}</b>${x.daPv?"<small>preventivo</small>":""}</td>`;
   case "scad":return `<td class="n">${x.scad?eur(x.scad):"–"}</td>`;
   case "dataS":return `<td>${x.dataS?dIt(x.dataS):"–"}</td>`;
   case "tel":return `<td>${esc(x.tel)||"–"}</td>`;
@@ -532,6 +546,7 @@ function dettaglioAzienda(x){
       ${voce("Disponibile",eur(x.disp))}${voce("Maturando",eur(x.mat))}${voce("Totale",eur(x.tot))}${voce("In scadenza 31/12",x.scad?eur(x.scad):"")}
       ${voce("Saldi aggiornati al",dIt(x.dataS))}${x.acq?voce("Origine","Aggiunta a mano"+(x.s.data?" il "+dIt(x.s.data):"")):""}
       ${Object.keys(e).map(k=>voce(k,typeof e[k]==="number"&&/tot|piano|€|eur/i.test(k)?eur(e[k]):e[k])).join("")}</div>
+    ${boxInteraziendale(x)}
     <div class="az-sub">Preventivi (${x.pv.length})</div>
     ${x.pv.length?`<ul class="az-lst">${x.pv.map(p=>`<li><button type="button" class="mini" data-pv="az-apripv" data-id="${esc(p.id)}">Apri</button> ${esc(p.id)} · ${fmtD(p.data)} · ${eur(p.totale)}${p.autore?" · "+esc(nomeUtente(p.autore)):""}</li>`).join("")}</ul>`:'<div class="muted small">Nessun preventivo.</div>'}
     <div class="az-sub">Ultimi contatti (${cs.length})</div>
@@ -540,6 +555,17 @@ function dettaglioAzienda(x){
     <div class="az-act"><button type="button" class="btn sm primary" data-pv="az-nuovopv" data-cf="${esc(x.cf)}">+ Nuovo preventivo</button><button type="button" class="btn sm" data-pv="vai-az" data-cf="${esc(x.cf)}">Registra una chiamata</button>${x.s.cf?`<button type="button" class="btn sm" data-pv="az-mod" data-cf="${esc(x.cf)}">Modifica dati</button>`:""}</div>
   </td></tr>`;
 }
+function boxInteraziendale(x){
+  const g=gruppoDi(x.cf),altri=g.filter(c=>c!==x.cf),scelta=P.azInter===x.cf;
+  const lista=P.saldi.righe.filter(r=>r.nome&&r.cf&&!g.includes(r.cf)).sort((a,b)=>a.nome.localeCompare(b.nome,"it"));
+  const imp=x.gruppo?`<div class="small">Somma dei budget ${eur(x.gruppo.somma)} · preventivo classico sulla somma: Ask ${eur(x.gruppo.ask)} · Rev ${eur(x.gruppo.rev)} · Docenza ${eur(x.gruppo.doc)}. Nell'elenco ogni azienda ha la sua parte, in proporzione al budget.</div>`
+    :x.daPv&&altri.length?`<div class="small">Gli importi vengono dal preventivo ${esc(x.daPv)}.</div>`:"";
+  return `<div class="az-sub">Piano interaziendale</div>
+    ${altri.length?`<ul class="az-lst">${altri.map(c=>`<li>${esc(nomeDi(c))} <small class="muted">${esc(c)} · ${eur(budgetDi(saldoDi(c)))}</small> <button type="button" class="mini danger" data-pv="az-inter-togli" data-cf="${esc(x.cf)}" data-via="${esc(c)}">Togli</button></li>`).join("")}</ul>${imp}`:'<div class="muted small">Non è unita ad altre aziende.</div>'}
+    ${scelta?`<div class="az-inter"><input class="field" list="pvAzInterL" id="pvAzInterQ" placeholder="Cerca l'azienda da unire…" autocomplete="off" aria-label="Azienda da unire">
+      <datalist id="pvAzInterL">${lista.map(r=>`<option value="${esc(r.nome+" · "+r.cf)}"></option>`).join("")}</datalist>
+      <button type="button" class="btn sm primary" data-pv="az-inter-unisci" data-cf="${esc(x.cf)}">Unisci</button><button type="button" class="btn sm" data-pv="az-inter" data-cf="">Annulla</button></div>`
+    :`<div class="az-act" style="margin-top:6px"><button type="button" class="btn sm" data-pv="az-inter" data-cf="${esc(x.cf)}">${altri.length?"+ Unisci un'altra azienda":"Metti in un piano interaziendale"}</button></div>`}`}
 const AZ_ORD=[["nome:1","Nome (A→Z)"],["nome:-1","Nome (Z→A)"],["tot:-1","Budget totale (più alto)"],["tot:1","Budget totale (più basso)"],["disp:-1","Disponibile (più alto)"],["mat:-1","Maturando (più alto)"],["scad:-1","In scadenza 31/12 (più alto)"],["fase:1","Status"],["ultimo:-1","Ultimo contatto (più recente)"],["ultimo:1","Ultimo contatto (più vecchio)"],["dataProssima:1","Prossimo passo (più vicino)"],["npv:-1","N. preventivi"],["prov:1","Provincia"]];
 const fasiScelte=()=>Array.isArray(P.azFase)?P.azFase:P.azFase?[P.azFase]:[];
 const filtriAttivi=()=>["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].filter(k=>Array.isArray(P[k])?P[k].length:P[k]).length;
@@ -723,12 +749,21 @@ async function azione(a,el){
     box.querySelectorAll("[data-azs]").forEach(i=>{const k=i.dataset.azs;if(pvNum(i.value)!==(x.s[k]||0))d[k]=i.value});
     if(!("nome" in d)&&!Object.keys(d.campi).length&&!["disponibile","maturando","scadenza"].some(k=>k in d)){P.azMod=null;ridisegnaAziende();toast("Nessuna modifica");return}
     return lavora("Salvo i dati dell'azienda…",async()=>{P.saldi=await api("pvModificaAzienda",cf,d);P.azMod=null;ridisegnaAziende();P.stato="Dati dell'azienda salvati";toast("Dati dell'azienda salvati")})}
+  if(a==="az-inter"){P.azInter=el.dataset.cf||null;ridisegnaAziende();if(P.azInter)q("#pvAzInterQ")?.focus();return}
+  if(a==="az-inter-unisci"){const cf=el.dataset.cf,v=(q("#pvAzInterQ")||{}).value||"",c=cfNorm((v.match(/·\s*([A-Za-z0-9]+)\s*$/)||[])[1]||v);
+    if(!saldoDi(c)||c===cf){toast("Scegli un'azienda dall'elenco");return}
+    const g=gruppoDi(cf).filter(z=>z!==cf).concat([c]);
+    return lavora("Unisco le aziende…",async()=>{P.saldi=await api("pvInteraziendale",cf,g);P.azInter=null;ridisegnaAziende();toast("Piano interaziendale: "+[cf].concat(g).map(nomeDi).join(" + "))})}
+  if(a==="az-inter-togli"){const cf=el.dataset.cf,via=el.dataset.via,g=gruppoDi(cf).filter(z=>z!==cf&&z!==via);
+    return lavora("Aggiorno il piano interaziendale…",async()=>{P.saldi=await api("pvInteraziendale",cf,g);
+      // se restano almeno due aziende senza «via», il gruppo continua senza di lei
+      ridisegnaAziende();toast(nomeDi(via)+" tolta dal piano interaziendale")})}
   if(a==="az-riga"){const cf=el.dataset.cf;if(P.azAperta!==cf)P.azMod=null;P.azAperta=P.azAperta===cf?null:cf;ridisegnaAziende();q(`[data-pv="az-riga"][data-cf="${cf}"]`)?.focus({preventScroll:true});return}
   if(a==="az-ord"){const k=el.dataset.k,o=P.azOrd||{k:"nome",d:1};P.azOrd={k,d:o.k===k?-o.d:(colonne().find(c=>c[0]===k)||[])[2]?-1:1};renderAziende();return}
   if(a==="az-fasi-tutte"){P.azFase=[];renderAziende();const d=q("#pvAzFaseBox");if(d)d.open=true;return}
   if(a==="az-azzera"){["azQ","azFase","azProv","azPv","azCon","azPasso","azScad","azAcq","azMin"].forEach(x=>P[x]="");renderAziende();return}
   if(a==="az-apripv"){if(!lascia("pv:"+el.dataset.id))return;P.dirty=false;await azione("apri",{dataset:{id:el.dataset.id}});vista("preventivi");window.scrollTo(0,0);return}
-  if(a==="az-nuovopv"){const cf=el.dataset.cf;if(!lascia("az:"+cf))return;const np=nuovo();Object.assign(np.aziende[0],{nome:nomeDi(cf),cf});applicaSaldi(np);
+  if(a==="az-nuovopv"){const cf=el.dataset.cf;if(!lascia("az:"+cf))return;const np=nuovo();np.aziende=gruppoDi(cf).map(c=>({nome:nomeDi(c),cf:c,disponibile:"",maturando:""}));applicaSaldi(np);
     P.p=np;P.dirty=false;P.stato="";P.reg=null;vista("preventivi");renderList();renderForm();window.scrollTo(0,0);toast("Nuovo preventivo per "+np.aziende[0].nome);return}
   if(a==="reg-mod"){const x=P.contatti.find(z=>z.id===el.dataset.id);if(!x)return;
     P.reg={cf:x.cf,esito:x.esito||"",fase:x.fase||"Contattata",motivo:x.motivo||"",note:x.note||"",az:x.prossimaAzione||"",due:x.dataProssima||"",data:x.data||oggi(),canale:x.canale||"Telefono",

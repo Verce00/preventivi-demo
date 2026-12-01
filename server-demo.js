@@ -110,6 +110,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS saldi (cf TEXT, nome TEXT, disponibile REAL, maturando REAL, scadenza REAL);
   CREATE TABLE IF NOT EXISTS impostazioni (k TEXT PRIMARY KEY, v TEXT);
   CREATE TABLE IF NOT EXISTS aziende_mod (cf TEXT PRIMARY KEY, dati TEXT, autore TEXT, il TEXT);
+  CREATE TABLE IF NOT EXISTS interaziendali (cf TEXT PRIMARY KEY, gruppo TEXT, autore TEXT, il TEXT);
 `);
 if (!db.prepare('PRAGMA table_info(saldi)').all().some(c => c.name === 'data')) db.exec('ALTER TABLE saldi ADD COLUMN data TEXT');
 if (!db.prepare('PRAGMA table_info(saldi)').all().some(c => c.name === 'extra')) db.exec('ALTER TABLE saldi ADD COLUMN extra TEXT');
@@ -235,10 +236,21 @@ const PV_DEFAULT = { parametro: '165', ask: { valore: '675', perc: '16', soglia:
 const PV_FASI = ['Contattata', 'Interesse futuro', 'Interessata', 'Appuntamento fissato', 'Piano presentato', 'Acquisita', 'Archiviata'];
 
 function pvLista_() {
-  return tutti('SELECT id, azienda, cf, data, totale, autore, modIl, creato FROM preventivi').map(r => ({
-    id: r.id, azienda: r.azienda || '', cf: r.cf || '', data: r.data || '', totale: pvNum(r.totale),
-    autore: r.autore || '', modIl: r.modIl || r.creato || '', file: ''
-  })).sort((a, b) => String(b.modIl).localeCompare(String(a.modIl)));
+  return tutti('SELECT id, azienda, cf, data, totale, autore, modIl, creato, dati FROM preventivi').map(r => {
+    const x = { id: r.id, azienda: r.azienda || '', cf: r.cf || '', data: r.data || '', totale: pvNum(r.totale),
+      autore: r.autore || '', modIl: r.modIl || r.creato || '', file: '' };
+    // importi del preventivo salvato, per l'elenco aziende e il budget; con più aziende, la parte di ognuna in proporzione al suo saldo
+    try {
+      const p = pvDati_(r);
+      if ((p.aziende || []).length) {
+        const c = pvCalcola(p), az = p.aziende.filter(a => cfNorm(a.cf));
+        const peso = a => pvNum(a.disponibile) + pvNum(a.maturando), tot = az.reduce((t, a) => t + peso(a), 0);
+        x.ask = Math.round((c.askPrep + c.askGest) * 100) / 100; x.rev = c.revisore; x.doc = c.docenza;
+        x.quote = {}; az.forEach(a => { x.quote[cfNorm(a.cf)] = tot > 0 ? peso(a) / tot : 1 / az.length; });
+      }
+    } catch (e) {}
+    return x;
+  }).sort((a, b) => String(b.modIl).localeCompare(String(a.modIl)));
 }
 function pvTrova_(id) {
   const r = uno('SELECT * FROM preventivi WHERE id = ?', String(id || ''));
@@ -304,6 +316,9 @@ function saldiTutti_() {
     if (Object.keys(ex).length) r.extra = ex; else delete r.extra;
     r.mod = { da: m.modDa, il: m.modIl };
   });
+  // piani interaziendali: ogni azienda sa con quali altre è unita
+  const inter = new Map(tutti('SELECT cf, gruppo FROM interaziendali').map(g => [cfNorm(g.cf), String(g.gruppo || '').split(',').filter(Boolean)]));
+  righe.concat(acq).forEach(r => { const g = inter.get(r.cf); if (g && g.length > 1) r.inter = g.filter(c => c !== r.cf); });
   return { righe: righe.concat(acq), data: imp('saldiData'), link: '', file: imp('saldiFile'), errore: '', senzaNome: righe.filter(r => !r.nome).length };
 }
 const valore = v => {
@@ -511,6 +526,31 @@ API.pvModificaAzienda = (token, cf, d) => {
   return saldiTutti_();
 };
 API.pvSaldi = token => { auth_(token); return saldiTutti_(); };
+// piano interaziendale: unisce l'azienda a quelle scelte (altri vuoto = la toglie dal piano interaziendale)
+API.pvInteraziendale = (token, cf, altri) => {
+  const me = auth_(token);
+  cf = cfNorm(cf);
+  const c = [...new Set([cf].concat((altri || []).slice(0, 20).map(cfNorm)).filter(Boolean))];
+  const esiste = x => uno('SELECT cf FROM saldi WHERE cf = ?', x) || uno('SELECT cf FROM acquisite WHERE cf = ?', x);
+  c.forEach(x => { if (!esiste(x)) throw errore('Azienda non trovata nell\'elenco: ' + x + '. Ricarica la pagina.'); });
+  const ora = new Date().toISOString();
+  transazione(() => {
+    // chi entra nel gruppo nuovo esce dal suo gruppo vecchio; i gruppi vecchi rimasti con una sola azienda spariscono
+    const vecchi = new Set();
+    tutti('SELECT cf, gruppo FROM interaziendali').forEach(g => { const m = String(g.gruppo || '').split(',').filter(Boolean); if (m.some(x => c.includes(x)) || cfNorm(g.cf) === cf) vecchi.add(m.join(',')); });
+    vecchi.forEach(v => {
+      const resto = v.split(',').filter(x => !c.includes(x));
+      resto.forEach(x => {
+        if (resto.length > 1) esegui('UPDATE interaziendali SET gruppo = ?, autore = ?, il = ? WHERE cf = ?', resto.join(','), me.user, ora, x);
+        else esegui('DELETE FROM interaziendali WHERE cf = ?', x);
+      });
+    });
+    c.forEach(x => esegui('DELETE FROM interaziendali WHERE cf = ?', x));
+    if (c.length > 1) c.forEach(x => esegui('INSERT INTO interaziendali (cf, gruppo, autore, il) VALUES (?,?,?,?)', x, c.join(','), me.user, ora));
+  });
+  log('Piano interaziendale:', c.join(' + '), 'da', me.user);
+  return saldiTutti_();
+};
 API.pvCaricaSaldi = async (token, nomeFile, b64) => { admin_(token); return pvCaricaSaldi_(nomeFile, b64); };
 
 // data dei saldi dei dati portati dalla versione Google (richiesta di Ask Consulting)
