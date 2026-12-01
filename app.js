@@ -376,12 +376,12 @@ function renderForm(){
 const FASI=[["Da contattare","var(--f0)"],["Contattata","var(--f1)"],["Interesse futuro","var(--f7)"],["Interessata","var(--f2)"],["Appuntamento fissato","var(--f3)"],["Piano presentato","var(--f8)"],["Acquisita","var(--f5)"],["Archiviata","var(--f6)"]];
 const FC=Object.fromEntries(FASI), FASI_SCELTA=FASI.map(f=>f[0]).filter(f=>f!=="Da contattare"), PIPE=FASI.map(f=>f[0]).filter(f=>f!=="Archiviata");
 const MOTIVI=["Non interessata","Ha già un ente","Non contattabile","In liquidazione"];
-const ESITI=["Risposto – interessato","Risposto – interessato in futuro","Risposto – non interessato","Risposto – ha già un ente","Non risponde","Richiamare","Appuntamento fissato","Email inviata","Numero errato / inesistente","Acquisita – contratto firmato"];
-const ESITO_FASE={"Risposto – interessato":["Interessata"],"Risposto – interessato in futuro":["Interesse futuro"],"Risposto – non interessato":["Archiviata","Non interessata"],"Risposto – ha già un ente":["Archiviata","Ha già un ente"],
- "Non risponde":["Contattata"],"Richiamare":["Contattata"],"Appuntamento fissato":["Appuntamento fissato"],"Email inviata":["Contattata"],"Numero errato / inesistente":["Archiviata","Non contattabile"],"Acquisita – contratto firmato":["Acquisita"]};
-const SUGG={"Non risponde":["Follow up",1],"Richiamare":["Follow up",2],"Risposto – interessato":["Inviare email",2],"Risposto – interessato in futuro":["Follow up",60],"Appuntamento fissato":["Appuntamento",7],"Email inviata":["Follow up",5],"Numero errato / inesistente":["Cercare contatti",1]};
+const ESITI=["Risposto – interessato","Risposto – interessato in futuro","Risposto – non interessato","Non risponde / richiamare","Appuntamento fissato","Contratto inviato","Contratto firmato","Piano presentato Sprint"];
+const ESITO_FASE={"Risposto – interessato":["Interessata"],"Risposto – interessato in futuro":["Interesse futuro"],"Risposto – non interessato":["Archiviata","Non interessata"],
+ "Non risponde / richiamare":["Contattata"],"Appuntamento fissato":["Appuntamento fissato"],"Contratto inviato":["Interessata","",1],"Contratto firmato":["Acquisita"],"Piano presentato Sprint":["Piano presentato"]};
+const SUGG={"Non risponde / richiamare":["Follow up",1],"Risposto – interessato":["Inviare email",2],"Risposto – interessato in futuro":["Follow up",60],"Appuntamento fissato":["Appuntamento",7],"Contratto inviato":["Follow up",5]};
 const CANALI=["Telefono","Email","Visita","LinkedIn","Altro"];
-const AZIONI=["Chiamare","Follow up","Inviare email","Inviare preventivo","Attesa fabbisogno","Appuntamento","Cercare contatti","Verificare dati"];
+const AZIONI=["Chiamare","Follow up","Inviare email","Inviare preventivo","Attesa fabbisogno","Appuntamento"];
 const ESITO_STATO="Cambio stato", isCall=a=>a&&a.esito!==ESITO_STATO;
 const addDays=(iso,n)=>{const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);return d.toLocaleDateString("sv-SE")};
 const conValore=(l,v)=>v&&!l.includes(v)?l.concat([v]):l;
@@ -431,10 +431,10 @@ function ridisegnaReg(){const el=q("#pvReg");if(el)el.outerHTML=sezioneChiamata(
 function regCambia(t){const r=P.reg,k=t.dataset.reg;if(!r)return;
   if(k==="cf"){P.reg=regVuota(t.value);ridisegnaReg();return}
   if(k==="esito"){const e=t.value,nf=ESITO_FASE[e]||["Contattata"],sg=SUGG[e];r.esito=e;
-    if(!r.faseManual){r.fase=nf[0];r.motivo=nf[1]||""}
+    if(!r.faseManual){const ora=statoDi(r.cf).fase,avanti=nf[2]&&ora!=="Archiviata"&&PIPE.indexOf(ora)>PIPE.indexOf(nf[0]);r.fase=avanti?ora:nf[0];r.motivo=avanti?statoDi(r.cf).motivo:nf[1]||""}
     if(sg&&(!r.az||r.autoSet)){r.az=sg[0];r.due=addDays(oggi(),sg[1]);r.autoSet=true}
     else if(!sg&&r.autoSet){r.az="";r.due="";r.autoSet=false}
-    r.err=false;r.hint=e==="Numero errato / inesistente"?"Ricordati di correggere il numero nel CRM":"";ridisegnaReg();q('input[name=pvEsito]:checked')?.focus({preventScroll:true});return}
+    r.err=false;r.hint="";ridisegnaReg();q('input[name=pvEsito]:checked')?.focus({preventScroll:true});return}
   r[k]=t.value;
   if(k==="fase"){r.faseManual=true;ridisegnaReg()}
   else if(k==="az"){r.autoSet=false;if(r.az&&!r.due)r.due=addDays(oggi(),2);ridisegnaReg()}
